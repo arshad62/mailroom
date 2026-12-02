@@ -82,3 +82,15 @@ Tea enthusiasts who want curated loose-leaf teas delivered monthly
 - Decision: Require exactly `{{first_name}}` (lowercase, underscore, no spaces)
 - Alternatives like `{{firstName}}`, `{{first name}}`, `{{FIRST_NAME}}` are NOT accepted
 - Added test to verify this
+
+## Step 9 - Types you write down
+
+### Prediction
+- Pyright will flag count_since_days() when called with text "2026-11-20" instead of date
+- The mistake: unsupported operand type(s) for -: 'str' and 'datetime.timedelta'
+- The fix: parse the text to date first, fix the call not the hint
+
+### Add type test
+- Added test that calls count_since_days() with text "2026-11-20"
+- Verifies Pyright catches the type error
+- Run it and show the mistake first

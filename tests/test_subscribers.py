@@ -190,3 +190,14 @@ You're getting this because...
 Unsubscribe: {{unsubscribe_url}}"""
     problems = check_issue_text(issue_text)
     assert not any("greeting" in p.lower() or "first_name" in p.lower() for p in problems)
+
+
+# Step 9: Type errors - text instead of date
+def test_count_since_days_with_text():
+    """Passing text instead of date to count_since_days causes type error."""
+    try:
+        result = count_since_days("data/subscribers.csv", 30, "2026-11-20")
+        assert False, "Should have raised TypeError"
+    except TypeError as e:
+        # Verify the error mentions the subtraction issue
+        assert "unsupported operand" in str(e).lower() or "TypeError" in str(e)
