@@ -2,7 +2,7 @@
 """Mailroom - Kettlebird Tea's Steep Club newsletter tool."""
 
 # Re-export all public functions from submodules
-from .subscribers import count_subscribers, count_by_group, count_since_days
+from .subscribers import count_subscribers, count_by_group, count_since_days, Subscriber, import_subscribers
 from .dates import next_send_date
 from .issue import Issue, parse_issue
 from .checks import (
@@ -19,6 +19,8 @@ __all__ = [
     "count_subscribers",
     "count_by_group",
     "count_since_days",
+    "Subscriber",
+    "import_subscribers",
     "next_send_date",
     "Issue",
     "parse_issue",

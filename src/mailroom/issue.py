@@ -13,6 +13,10 @@ class Issue:
     body: str
     links: List[str]
 
+    def personalize(self, first_name: str) -> str:
+        """Replace {{first_name}} with the given name, leave other placeholders intact."""
+        return self.body.replace("{{first_name}}", first_name)
+
 
 def parse_issue(issue_text: str) -> Issue:
     """Parse issue text into Issue object."""

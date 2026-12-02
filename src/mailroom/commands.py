@@ -4,7 +4,7 @@
 import sys
 from datetime import date
 
-from .subscribers import count_subscribers, count_by_group, count_since_days
+from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
 from .dates import next_send_date
 from .checks import check_issue_text
 
@@ -71,6 +71,16 @@ def main() -> None:
             sys.exit(1)
         else:
             print("OK")
+
+    elif command == "import":
+        if len(args) < 1:
+            print("Usage: mailroom import <file>")
+            sys.exit(1)
+        csv_path = args[0]
+        from .subscribers import import_subscribers
+        subscribers = import_subscribers(csv_path)
+        for sub in subscribers:
+            print(f"ACCEPTED: {sub.first_name} {sub.last_name} ({sub.email})")
 
     else:
         print(f"Unknown command: {command}")

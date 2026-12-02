@@ -200,3 +200,57 @@ def test_count_since_days_with_text():
     from datetime import date
     result = count_since_days("data/subscribers.csv", 30, date.fromisoformat("2026-11-20"))
     assert result == 7
+
+
+# Step 10: Classes and objects
+def test_issue_has_one_link():
+    """issues/issue-01.md has one link: https://kettlebird.example/steep-club."""
+    with open("issues/issue-01.md", "r") as f:
+        issue_text = f.read()
+    issue = parse_issue(issue_text)
+    assert len(issue.links) == 1
+    assert issue.links[0] == "https://kettlebird.example/steep-club"
+
+
+def test_issue_personalize():
+    """personalize('Ayesha') puts Ayesha where {{first_name}} was, leaves {{unsubscribe_url}}."""
+    with open("issues/issue-01.md", "r") as f:
+        issue_text = f.read()
+    issue = parse_issue(issue_text)
+    personalized = issue.personalize("Ayesha")
+    assert "Hi Ayesha," in personalized
+    assert "{{first_name}}" not in personalized
+    assert "{{unsubscribe_url}}" in personalized
+
+
+# Step 11: Subscriber full_name property
+def test_subscriber_full_name():
+    """Subscriber has full_name property combining first and last name."""
+    from mailroom import Subscriber
+    sub = Subscriber(
+        first_name="Ayesha",
+        last_name="Khan",
+        email="ayesha.khan@example.com",
+        group="tea-curious",
+        joined_on=date(2026, 9, 14),
+        consent="waitlist form"
+    )
+    assert sub.full_name == "Ayesha Khan"
+
+
+# Step 11: Pydantic model validation - import command
+def test_import_new_signups():
+    """Import new-signups.csv - 4 accepted, 4 rejected."""
+    from mailroom import import_subscribers
+    accepted = import_subscribers("data/new-signups.csv")
+    assert len(accepted) == 4
+    names = [f"{s.first_name} {s.last_name}" for s in accepted]
+    assert "Maria Lopez" in names
+    assert "Sara Ali" in names
+    assert "Tom Lee" in names
+    assert "Ines Costa" in names
+    # These should be rejected (not in accepted list)
+    assert "Omar Farooq" not in names
+    assert "Lena Weber" not in names
+    assert "Kofi Mensah" not in names
+    assert "Hana Sato" not in names

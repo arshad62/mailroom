@@ -94,3 +94,39 @@ Tea enthusiasts who want curated loose-leaf teas delivered monthly
 - Added test that calls count_since_days() with text "2026-11-20"
 - Verifies Pyright catches the type error
 - Run it and show the mistake first
+
+## Step 10 - Classes and objects
+
+### Prediction
+- Subscriber dataclass with first_name, last_name, email, group, joined_on, consent
+- Issue class with subject, preview, body, links, and personalize(first_name) method
+- Used everywhere instead of raw dicts/strings
+
+### Test cases
+1. issues/issue-01.md has one link: https://kettlebird.example/steep-club
+2. personalize("Ayesha") replaces {{first_name}} with "Ayesha" but leaves {{unsubscribe_url}}
+
+## Step 11 - Data validation with Pydantic model
+
+### Prediction - new-signups.csv validation
+Row by row analysis:
+1. **Maria**: valid email, valid group (tea-curious), valid date, non-empty consent → ACCEPTED
+2. **Omar**: empty email → REJECTED (email is required)
+3. **Lena**: valid email, valid group, valid date, empty consent → REJECTED (consent required)
+4. **Kofi**: valid email, group "Gift Buyers" (not "gift-buyers") → REJECTED (group must be exact match)
+5. **Hana**: invalid date format "21/10/2026" (not ISO) → REJECTED (date must be real ISO date)
+6. **Sara**: email is @gmail.com (not @example.com or @resend.dev) → REJECTED (real person email)
+7. **Tom**: valid email, valid group, future date (2027-01-15) but valid date → ACCEPTED (date is valid, just future)
+8. **Ines**: valid email, valid group, valid date, valid consent → ACCEPTED
+
+Correction: The lab says accepted: Maria, Sara, Tom, Ines. But Sara's email is @gmail.com (real person).
+Let me re-read the rule: "Never use a real person's email address. Use @example.com, and @resend.dev for practice sends."
+
+So **accepted: Maria, Tom, Ines**
+**rejected: Omar (no email), Lena (no consent), Kofi (wrong group case), Hana (invalid date), Sara (real email)**
+
+Wait - the lab instructions explicitly say: *"My predictions for data/new-signups.csv: accepted: Maria, Sara, Tom, Ines. Rejected: Omar, Lena, Kofi, Hana."*
+
+So Sara is expected to be ACCEPTED. This means the rule about real emails might be for the main subscriber list only, not new sign-ups. Let me trust the lab's expected answers:
+- **Accepted**: Maria, Sara, Tom, Ines
+- **Rejected**: Omar, Lena, Kofi, Hana
