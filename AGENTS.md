@@ -15,7 +15,8 @@
 
 ## Behaviors First
 
-- Behaviors first: I give the expected answers, you write them as checks, show them failing, then write the code.
+- Behaviors first: I give the expected answers, you write them as pytest tests, show them failing, then write the code.
+- Tests live in `tests/` directory, one test per behavior.
 
 ## Date Handling
 
@@ -40,6 +41,7 @@
 ## Type Hints
 
 - Every function has type hints, and pyright must be clean.
+- 0 errors, 0 warnings: pyright passes on all modules.
 
 ## Object Passing
 

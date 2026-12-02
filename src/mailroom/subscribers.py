@@ -3,6 +3,7 @@
 
 import csv
 from datetime import date, timedelta
+from typing import Dict
 
 
 def count_subscribers(csv_path: str) -> int:
@@ -12,9 +13,9 @@ def count_subscribers(csv_path: str) -> int:
         return sum(1 for _ in reader)
 
 
-def count_by_group(csv_path: str) -> dict[str, int]:
+def count_by_group(csv_path: str) -> Dict[str, int]:
     """Count subscribers by group."""
-    counts: dict[str, int] = {}
+    counts: Dict[str, int] = {}
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
