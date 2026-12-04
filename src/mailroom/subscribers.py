@@ -84,6 +84,6 @@ def import_subscribers(csv_path: str) -> List[Subscriber]:
                     consent=row["consent"],
                 )
                 valid.append(sub)
-            except Exception as e:
+            except Exception:
                 pass  # Row will be rejected, not added to valid
     return valid
