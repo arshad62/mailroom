@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Send email functionality with dry-run support."""
+"""Send email functionality with httpx."""
 
 import json
 import os
 from datetime import date
 from pathlib import Path
-from typing import List
+from typing import List, Optional
+
+import httpx
 
 from .subscribers import get_all_subscribers
 from .issue import Issue, parse_issue
@@ -62,3 +64,81 @@ def write_plan(plan: List[dict], outbox_dir: str = "outbox") -> Path:
         json.dump(plan, f, indent=2)
 
     return plan_file
+
+
+def get_resend_config() -> tuple[str, str]:
+    """Get Resend API URL and key from environment, with defaults."""
+    api_url = os.getenv("RESEND_API_URL", "http://localhost:4000")
+    api_key = os.getenv("RESEND_API_KEY", "re_practice")
+    return api_url, api_key
+
+
+def is_localhost(url: str) -> bool:
+    """Check if URL points to localhost."""
+    return url.startswith("http://localhost:") or url.startswith("http://127.0.0.1:")
+
+
+def is_practice_email(email: str) -> bool:
+    """Check if email is a practice email (@example.com or @resend.dev)."""
+    return email.endswith("@example.com") or email.endswith("@resend.dev")
+
+
+def send_email(
+    issue_file: str,
+    to_email: str,
+    run_date: date,
+    csv_path: str = "data/subscribers.csv",
+) -> dict:
+    """Send one email to the practice server."""
+    api_url, api_key = get_resend_config()
+
+    # Guard 1: only send to localhost
+    if not is_localhost(api_url):
+        raise ValueError(f"Refusing to send: API URL must be localhost, got {api_url}")
+
+    # Guard 2: only send to practice emails
+    if not is_practice_email(to_email):
+        raise ValueError(f"Refusing to send: recipient must be @example.com or @resend.dev, got {to_email}")
+
+    # Read and check issue
+    with open(issue_file, "r", encoding="utf-8") as f:
+        issue_text = f.read()
+
+    problems = check_issue_text(issue_text)
+    if problems:
+        raise ValueError(f"Issue failed checks: {problems}")
+
+    issue = parse_issue(issue_text)
+
+    # Get all subscribers to find the one matching to_email
+    subscribers = get_all_subscribers(csv_path)
+    subscriber = next((s for s in subscribers if s.email == to_email), None)
+    if not subscriber:
+        raise ValueError(f"Subscriber not found: {to_email}")
+
+    # Render the email
+    body = render_issue(issue, subscriber.first_name)
+
+    # Send to practice server
+    with httpx.Client() as client:
+        response = client.post(
+            f"{api_url}/emails",
+            json={
+                "from": "onboarding@resend.dev",
+                "to": to_email,
+                "subject": issue.subject,
+                "text": body,
+            },
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+
+        # Get the email back
+        email_id = response.json().get("id", "")
+        get_response = client.get(f"{api_url}/emails/{email_id}", headers={"Authorization": f"Bearer {api_key}"})
+        email_status = get_response.json().get("status", "unknown")
+
+    return {
+        "status_code": response.status_code,
+        "id": email_id,
+        "email_status": email_status,
+    }

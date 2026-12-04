@@ -293,3 +293,31 @@ def test_send_dry_run():
         assert bad_plan == []  # No plan for invalid issue
     finally:
         os.unlink(bad_file)
+
+
+# Step 15: send_one tests (without server - guards only)
+def test_send_one_guards():
+    """send_one refuses non-localhost and non-practice emails."""
+    from mailroom import send_email
+    from datetime import date
+    import os
+
+    # Mock environment for non-localhost
+    os.environ["RESEND_API_URL"] = "https://api.resend.com"
+    os.environ["RESEND_API_KEY"] = "re_test"
+
+    try:
+        send_email("issues/issue-01.md", "test@example.com", date(2026, 12, 7))
+        assert False, "Should have raised ValueError for non-localhost"
+    except ValueError as e:
+        assert "localhost" in str(e).lower()
+
+    # Test non-practice email with localhost
+    os.environ["RESEND_API_URL"] = "http://localhost:4000"
+    os.environ["RESEND_API_KEY"] = "re_practice"
+
+    try:
+        send_email("issues/issue-01.md", "test@gmail.com", date(2026, 12, 7))
+        assert False, "Should have raised ValueError for non-practice email"
+    except ValueError as e:
+        assert "example.com" in str(e) or "resend.dev" in str(e)

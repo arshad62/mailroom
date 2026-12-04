@@ -6,7 +6,7 @@ import json
 from datetime import date
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
-from .send import create_send_plan, write_plan
+from .send import create_send_plan, write_plan, send_email
 from .dates import next_send_date
 from .checks import check_issue_text
 
@@ -141,6 +141,29 @@ def main() -> None:
 
         plan_file = write_plan(plan)
         print(f"Wrote plan to {plan_file} with {len(plan)} entries")
+
+    elif command == "send-one":
+        if len(args) < 3 or args[1] != "--to":
+            print("Usage: mailroom send-one <issue file> --to <email>")
+            sys.exit(1)
+        issue_file = args[0]
+        to_email = args[2]
+
+        try:
+            result = send_email(issue_file, to_email, run_date)
+        except FileNotFoundError as e:
+            print(f"file not found: {e.filename}")
+            sys.exit(2)
+        except ValueError as e:
+            print(f"refused: {e}")
+            sys.exit(2)
+        except Exception as e:
+            print(f"error: {e}")
+            sys.exit(2)
+
+        print(f"Status: {result['status_code']}")
+        print(f"ID: {result['id']}")
+        print(f"Email status: {result['email_status']}")
 
     elif command == "import":
         if len(args) < 1:
