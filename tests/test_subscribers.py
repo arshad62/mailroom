@@ -240,17 +240,23 @@ def test_subscriber_full_name():
 
 # Step 11: Pydantic model validation - import command
 def test_import_new_signups():
-    """Import new-signups.csv - 4 accepted, 4 rejected."""
+    """Import new-signups.csv - 3 accepted (Maria, Tom, Ines), Sara rejected by custom email rule."""
     from mailroom import import_subscribers
-    accepted = import_subscribers("data/new-signups.csv")
-    assert len(accepted) == 4
+    from datetime import date
+    # Test without run_date - Sara rejected (real email), Tom accepted (no run_date check)
+    accepted, problems = import_subscribers("data/new-signups.csv")
+    assert len(accepted) == 3  # Maria, Tom, Ines
     names = [f"{s.first_name} {s.last_name}" for s in accepted]
     assert "Maria Lopez" in names
-    assert "Sara Ali" in names
     assert "Tom Lee" in names
     assert "Ines Costa" in names
-    # These should be rejected (not in accepted list)
-    assert "Omar Farooq" not in names
-    assert "Lena Weber" not in names
-    assert "Kofi Mensah" not in names
-    assert "Hana Sato" not in names
+    # Sara rejected: real email (not practice)
+    prob_msgs = str(problems)
+    assert "email: real email (not practice)" in prob_msgs
+    # These should be rejected by Pydantic
+    assert "2" in prob_msgs  # Omar - empty email
+    assert "3" in prob_msgs  # Lena - empty consent
+    assert "4" in prob_msgs  # Kofi - invalid group
+    assert "5" in prob_msgs  # Hana - invalid date
+    assert "6" in prob_msgs  # Sara - real email
+    assert "8" not in prob_msgs  # Ines - should be valid

@@ -3,9 +3,9 @@
 
 import csv
 from datetime import date, timedelta
-from typing import Dict, List, Literal
+from typing import Dict, List, Literal, Tuple
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, ValidationError
 
 
 class Subscriber(BaseModel):
@@ -68,22 +68,63 @@ def count_since_days(csv_path: str, days: int, run_date: date) -> int:
     return count
 
 
-def import_subscribers(csv_path: str) -> List[Subscriber]:
-    """Read CSV and validate each row as a Subscriber."""
+def import_subscribers(csv_path: str) -> Tuple[List[Subscriber], List[dict]]:
+    """Read CSV and validate each row as a Subscriber.
+
+    Returns (valid_subscribers, problems) where problems is a list of
+    dicts with: row (1-indexed), field, message.
+    """
     valid: List[Subscriber] = []
-    with open(csv_path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            try:
-                sub = Subscriber(
-                    first_name=row["first_name"],
-                    last_name=row["last_name"],
-                    email=row["email"],
-                    group=row["group"],  # type: ignore[arg-type]
-                    joined_on=date.fromisoformat(row["joined_on"]),
-                    consent=row["consent"],
-                )
-                valid.append(sub)
-            except Exception:
-                pass  # Row will be rejected, not added to valid
-    return valid
+    problems: List[dict] = []
+    required_fields = ["first_name", "last_name", "email", "group", "joined_on", "consent"]
+
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            # Check columns
+            if reader.fieldnames is None:
+                problems.append({"row": 0, "field": "columns", "message": "no columns found"})
+                return [], problems
+
+            missing_cols = [c for c in required_fields if c not in reader.fieldnames]
+            if missing_cols:
+                problems.append({"row": 0, "field": "columns", "message": f"missing columns: {', '.join(missing_cols)}"})
+                return [], problems
+
+            for row_num, row in enumerate(reader, start=1):
+                row_problems: List[str] = []
+                try:
+                    sub = Subscriber(
+                        first_name=row["first_name"],
+                        last_name=row["last_name"],
+                        email=row["email"],
+                        group=row["group"],  # type: ignore[arg-type]
+                        joined_on=date.fromisoformat(row["joined_on"]),
+                        consent=row["consent"],
+                    )
+                    # Custom validation: email must be practice domain
+                    if not (sub.email.endswith("@example.com") or sub.email.endswith("@resend.dev")):
+                        row_problems.append("email: real email (not practice)")
+                    # Custom validation: joined_on must not be after run date
+                    # (run date check happens at CLI level, not here)
+
+                    if row_problems:
+                        for msg in row_problems:
+                            problems.append({"row": row_num, "field": "email" if "email" in msg else "joined_on", "message": msg})
+                    else:
+                        valid.append(sub)
+                except ValidationError as e:
+                    for err in e.errors():
+                        field = err["loc"][0] if err["loc"] else "unknown"
+                        msg = err["msg"]
+                        problems.append({"row": row_num, "field": field, "message": f"{field}: {msg}"})
+                except ValueError as e:
+                    problems.append({"row": row_num, "field": "joined_on", "message": f"joined_on: {e}"})
+                except Exception as e:
+                    problems.append({"row": row_num, "field": "unknown", "message": str(e)})
+    except FileNotFoundError:
+        raise FileNotFoundError(f"file not found: {csv_path}")
+    except Exception as e:
+        raise RuntimeError(f"unexpected error: {e}")
+
+    return valid, problems

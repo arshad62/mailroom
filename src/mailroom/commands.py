@@ -77,10 +77,22 @@ def main() -> None:
             print("Usage: mailroom import <file>")
             sys.exit(1)
         csv_path = args[0]
-        from .subscribers import import_subscribers
-        subscribers = import_subscribers(csv_path)
-        for sub in subscribers:
+        try:
+            valid, problems = import_subscribers(csv_path)
+        except FileNotFoundError as e:
+            print(f"file not found: {csv_path}")
+            sys.exit(2)
+        except Exception as e:
+            print(f"error: {e}")
+            sys.exit(2)
+
+        for sub in valid:
             print(f"ACCEPTED: {sub.first_name} {sub.last_name} ({sub.email})")
+        for prob in problems:
+            print(f"REJECTED row {prob['row']}: {prob['field']}: {prob['message']}")
+
+        if problems:
+            sys.exit(1)
 
     else:
         print(f"Unknown command: {command}")
