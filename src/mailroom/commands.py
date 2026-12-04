@@ -77,8 +77,18 @@ def main() -> None:
             print("Usage: mailroom import <file>")
             sys.exit(1)
         csv_path = args[0]
+        run_date_str = None
+        i = 0
+        while i < len(args):
+            if args[i] == "--run-date" and i + 1 < len(args):
+                run_date_str = args[i + 1]
+                i += 2
+            else:
+                i += 1
+        run_date = date.fromisoformat(run_date_str) if run_date_str else None
+
         try:
-            valid, problems = import_subscribers(csv_path)
+            valid, problems = import_subscribers(csv_path, run_date)
         except FileNotFoundError as e:
             print(f"file not found: {csv_path}")
             sys.exit(2)

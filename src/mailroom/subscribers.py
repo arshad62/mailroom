@@ -68,7 +68,7 @@ def count_since_days(csv_path: str, days: int, run_date: date) -> int:
     return count
 
 
-def import_subscribers(csv_path: str) -> Tuple[List[Subscriber], List[dict]]:
+def import_subscribers(csv_path: str, run_date: date | None = None) -> Tuple[List[Subscriber], List[dict]]:
     """Read CSV and validate each row as a Subscriber.
 
     Returns (valid_subscribers, problems) where problems is a list of
@@ -92,7 +92,6 @@ def import_subscribers(csv_path: str) -> Tuple[List[Subscriber], List[dict]]:
                 return [], problems
 
             for row_num, row in enumerate(reader, start=1):
-                row_problems: List[str] = []
                 try:
                     sub = Subscriber(
                         first_name=row["first_name"],
@@ -102,11 +101,13 @@ def import_subscribers(csv_path: str) -> Tuple[List[Subscriber], List[dict]]:
                         joined_on=date.fromisoformat(row["joined_on"]),
                         consent=row["consent"],
                     )
+                    row_problems: List[str] = []
                     # Custom validation: email must be practice domain
                     if not (sub.email.endswith("@example.com") or sub.email.endswith("@resend.dev")):
-                        row_problems.append("email: real email (not practice)")
+                        row_problems.append("real email (not practice)")
                     # Custom validation: joined_on must not be after run date
-                    # (run date check happens at CLI level, not here)
+                    if run_date is not None and sub.joined_on > run_date:
+                        row_problems.append(f"joined after run date ({sub.joined_on.isoformat()})")
 
                     if row_problems:
                         for msg in row_problems:

@@ -240,23 +240,25 @@ def test_subscriber_full_name():
 
 # Step 11: Pydantic model validation - import command
 def test_import_new_signups():
-    """Import new-signups.csv - 3 accepted (Maria, Tom, Ines), Sara rejected by custom email rule."""
+    """Import new-signups.csv - 2 accepted (Maria, Ines), Sara and Tom rejected."""
     from mailroom import import_subscribers
     from datetime import date
-    # Test without run_date - Sara rejected (real email), Tom accepted (no run_date check)
-    accepted, problems = import_subscribers("data/new-signups.csv")
-    assert len(accepted) == 3  # Maria, Tom, Ines
+    # Test with run_date 2026-11-20 - Tom joined 2027-01-15 (after run date) -> rejected
+    accepted, problems = import_subscribers("data/new-signups.csv", run_date=date(2026, 11, 20))
+    assert len(accepted) == 2  # Only Maria and Ines pass all rules
     names = [f"{s.first_name} {s.last_name}" for s in accepted]
     assert "Maria Lopez" in names
-    assert "Tom Lee" in names
     assert "Ines Costa" in names
     # Sara rejected: real email (not practice)
+    # Tom rejected: joined after run date (2027-01-15 > 2026-11-20)
     prob_msgs = str(problems)
-    assert "email: real email (not practice)" in prob_msgs
+    assert "real email (not practice)" in prob_msgs
+    assert "joined after run date" in prob_msgs
     # These should be rejected by Pydantic
-    assert "2" in prob_msgs  # Omar - empty email
-    assert "3" in prob_msgs  # Lena - empty consent
-    assert "4" in prob_msgs  # Kofi - invalid group
-    assert "5" in prob_msgs  # Hana - invalid date
+    assert "2" in str(problems)  # Omar - empty email
+    assert "3" in str(problems)  # Lena - empty consent
+    assert "4" in str(problems)  # Kofi - invalid group
+    assert "5" in str(problems)  # Hana - invalid date
     assert "6" in prob_msgs  # Sara - real email
-    assert "8" not in prob_msgs  # Ines - should be valid
+    assert "7" in prob_msgs  # Tom - joined after run date
+    assert "8" not in str(problems)  # Ines - should be valid
