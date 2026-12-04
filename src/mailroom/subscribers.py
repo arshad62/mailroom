@@ -68,6 +68,24 @@ def count_since_days(csv_path: str, days: int, run_date: date) -> int:
     return count
 
 
+def get_all_subscribers(csv_path: str) -> List[Subscriber]:
+    """Get all subscribers from CSV (no validation, for sending)."""
+    subs: List[Subscriber] = []
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            sub = Subscriber(
+                first_name=row["first_name"],
+                last_name=row["last_name"],
+                email=row["email"],
+                group=row["group"],  # type: ignore[arg-type]
+                joined_on=date.fromisoformat(row["joined_on"]),
+                consent=row["consent"],
+            )
+            subs.append(sub)
+    return subs
+
+
 def import_subscribers(csv_path: str, run_date: date | None = None) -> Tuple[List[Subscriber], List[dict]]:
     """Read CSV and validate each row as a Subscriber.
 

@@ -262,3 +262,34 @@ def test_import_new_signups():
     assert "6" in prob_msgs  # Sara - real email
     assert "7" in prob_msgs  # Tom - joined after run date
     assert "8" not in str(problems)  # Ines - should be valid
+
+
+# Step 14: send dry-run
+def test_send_dry_run():
+    """Send dry-run creates plan.json with 24 entries, placeholders filled."""
+    from mailroom import create_send_plan, write_plan
+    from datetime import date
+    import json
+    import os
+
+    plan = create_send_plan("issues/issue-01.md", "data/subscribers.csv", date(2026, 12, 7))
+    assert len(plan) == 24
+
+    # First entry
+    first = plan[0]
+    assert first["to"] == "ayesha.khan@example.com"
+    assert "Hi Ayesha," in first["text"]
+    assert "12 Leaf Lane, Portland, OR 97201" in first["text"]
+    assert "https://kettlebird.example/unsubscribe" in first["text"]
+    assert first["run_date"] == "2026-12-07"
+
+    # Bad issue fails
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+        f.write("Subject: Test\nPreview: Short\n\nBody")
+        bad_file = f.name
+    try:
+        bad_plan = create_send_plan(bad_file, "data/subscribers.csv", date(2026, 12, 7))
+        assert bad_plan == []  # No plan for invalid issue
+    finally:
+        os.unlink(bad_file)

@@ -5,6 +5,7 @@ import sys
 from datetime import date
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
+from .send import create_send_plan, write_plan
 from .dates import next_send_date
 from .checks import check_issue_text
 
@@ -72,17 +73,48 @@ def main() -> None:
         else:
             print("OK")
 
+    elif command == "send":
+        if len(args) < 1:
+            print("Usage: mailroom send <issue file> [--dry-run]")
+            sys.exit(1)
+        issue_file = args[0]
+        dry_run = "--dry-run" in args
+
+        if not dry_run:
+            print("Error: --dry-run is required for now")
+            sys.exit(1)
+
+        try:
+            plan = create_send_plan(issue_file, "data/subscribers.csv", run_date)
+        except FileNotFoundError as e:
+            print(f"file not found: {e.filename}")
+            sys.exit(2)
+        except Exception as e:
+            print(f"error: {e}")
+            sys.exit(2)
+
+        if not plan:
+            print("Issue failed checks, no plan written")
+            sys.exit(1)
+
+        plan_file = write_plan(plan)
+        print(f"Wrote plan to {plan_file} with {len(plan)} entries")
+
     elif command == "import":
         if len(args) < 1:
             print("Usage: mailroom import <file>")
             sys.exit(1)
         csv_path = args[0]
         run_date_str = None
+        strict = False
         i = 0
         while i < len(args):
             if args[i] == "--run-date" and i + 1 < len(args):
                 run_date_str = args[i + 1]
                 i += 2
+            elif args[i] == "--strict":
+                strict = True
+                i += 1
             else:
                 i += 1
         run_date = date.fromisoformat(run_date_str) if run_date_str else None
@@ -95,6 +127,11 @@ def main() -> None:
         except Exception as e:
             print(f"error: {e}")
             sys.exit(2)
+
+        if strict and problems:
+            prob = problems[0]
+            print(f"REJECTED row {prob['row']}: {prob['field']}: {prob['message']}")
+            sys.exit(1)
 
         for sub in valid:
             print(f"ACCEPTED: {sub.first_name} {sub.last_name} ({sub.email})")
