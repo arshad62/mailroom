@@ -2,6 +2,7 @@
 """Command-line interface for Mailroom."""
 
 import sys
+import json
 from datetime import date
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
@@ -75,11 +76,52 @@ def main() -> None:
 
     elif command == "send":
         if len(args) < 1:
-            print("Usage: mailroom send <issue file> [--dry-run]")
+            print("Usage: mailroom send <issue file> [--dry-run] [--from-plan]")
             sys.exit(1)
         issue_file = args[0]
         dry_run = "--dry-run" in args
+        from_plan = "--from-plan" in args
 
+        if not dry_run and not from_plan:
+            print("Error: --dry-run or --from-plan is required")
+            sys.exit(1)
+
+        if from_plan:
+            # Read plan back through model and re-check
+            try:
+                with open(issue_file, "r", encoding="utf-8") as f:
+                    plan = json.load(f)
+            except FileNotFoundError as e:
+                print(f"file not found: {e.filename}")
+                sys.exit(2)
+            except json.JSONDecodeError as e:
+                print(f"invalid JSON: {e}")
+                sys.exit(2)
+
+            # Validate each entry has required fields
+            required_fields = ["to", "subject", "text", "run_date"]
+            problems = []
+            for i, entry in enumerate(plan):
+                for field in required_fields:
+                    if field not in entry:
+                        problems.append({"row": i + 1, "field": field, "message": f"missing field: {field}"})
+                    elif not entry[field]:
+                        problems.append({"row": i + 1, "field": field, "message": f"empty field: {field}"})
+                # Re-apply issue checks to the plan entries
+                if "subject" in entry and len(entry["subject"].strip()) > 50:
+                    problems.append({"row": i + 1, "field": "subject", "message": f"subject: too long ({len(entry['subject'].strip())} chars)"})
+                if "subject" in entry and not entry["subject"].strip():
+                    problems.append({"row": i + 1, "field": "subject", "message": "subject: empty"})
+
+            if problems:
+                for prob in problems:
+                    print(f"REJECTED entry {prob['row']}: {prob['field']}: {prob['message']}")
+                sys.exit(1)
+
+            print(f"Plan valid: {len(plan)} entries")
+            sys.exit(0)
+
+        # Normal dry-run path
         if not dry_run:
             print("Error: --dry-run is required for now")
             sys.exit(1)
