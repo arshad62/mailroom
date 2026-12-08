@@ -20,6 +20,8 @@ BASE_DELAY = 1.0  # seconds
 MAX_DELAY = 10.0  # seconds
 JITTER = 0.1  # 10% jitter
 
+# Test change for CODEOWNERS verification
+
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 RETRYABLE_EXCEPTIONS = (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError)
 
