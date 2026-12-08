@@ -68,6 +68,7 @@
 - Never retry a 4xx
 - Send with a limit on how many at once
 - Use httpx directly, not the Resend SDK. Why: we control all error handling explicitly, no hidden magic or dependencies, and it shows exactly how HTTP requests work. The SDK adds type safety but hides the HTTP layer we're learning.
+- Version comes from pyproject.toml
 
 ## Git Workflow
 

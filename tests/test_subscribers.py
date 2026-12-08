@@ -500,3 +500,27 @@ def test_send_one_connection_error():
         assert "practice server not running" in result["email_status"]
 
 
+# Step 20: Version flag test
+def test_version_flag():
+    """mailroom --version prints version from pyproject.toml."""
+    from mailroom import main
+    from io import StringIO
+    import sys
+
+    old_argv = sys.argv
+    old_stdout = sys.stdout
+    sys.argv = ["mailroom", "--version"]
+    sys.stdout = StringIO()
+    try:
+        try:
+            main()
+        except SystemExit as e:
+            assert e.code == 0
+        output = sys.stdout.getvalue().strip()
+    finally:
+        sys.argv = old_argv
+        sys.stdout = old_stdout
+
+    assert output == "0.1.0"
+
+

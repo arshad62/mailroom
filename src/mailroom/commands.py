@@ -6,7 +6,9 @@ import json
 import asyncio
 import time
 import os
+import tomllib
 from datetime import date
+from pathlib import Path
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
 from .send import create_send_plan, write_plan, send_email, send_plan_async, report, get_resend_config, is_localhost
@@ -21,10 +23,26 @@ def parse_run_date(arg: str | None) -> date:
     return date.today()
 
 
+def get_version() -> str:
+    """Read version from pyproject.toml."""
+    pyproject_path = Path(__file__).parent.parent.parent / "pyproject.toml"
+    with open(pyproject_path, "rb") as f:
+        data = tomllib.load(f)
+    return data["project"]["version"]
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         print("Usage: mailroom <command> [options]")
         sys.exit(1)
+
+    # Handle --version before other commands
+    if sys.argv[1] == "--version":
+        print(get_version())
+        sys.exit(0)
+
+    command = sys.argv[1]
+    args = sys.argv[2:]
 
     command = sys.argv[1]
     args = sys.argv[2:]
