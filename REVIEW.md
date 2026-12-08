@@ -5,10 +5,10 @@ What a reviewer checks in Mailroom, taken from AGENTS.md, with the rules no test
 ## Data Validation
 - Data from outside goes through the model before any code uses it.
 - The model checks the shape. Our own rules check the meaning.
-- Email must be @example.com or @resend.dev (practice emails only).
 - Joined date must be a real calendar date (not 30th of February).
 - Group must be one of: tea-curious, gift-buyers, daily-drinkers.
 - Consent must not be empty.
+- Domain email: only @example.com and @resend.dev are accepted; real person emails are rejected even though they pass shape validation.
 
 ## Error Handling
 - Report every problem with its row. No traceback for a user's mistake.
