@@ -331,18 +331,21 @@ async def send_one_async(
                     "status_code": response.status_code,
                     "id": response.json().get("id", ""),
                     "email_status": f"422: {response.json().get('message', '')}",
+                    "to": to_email,
                 }
             elif response.status_code == 404:
                 return {
                     "status_code": response.status_code,
                     "id": response.json().get("id", ""),
                     "email_status": "404: ID unknown",
+                    "to": to_email,
                 }
             elif response.status_code == 401:
                 return {
                     "status_code": response.status_code,
                     "id": response.json().get("id", ""),
                     "email_status": "401: Auth failed",
+                    "to": to_email,
                 }
             elif response.status_code == 429:
                 # Rate limited - retry with backoff
@@ -355,6 +358,7 @@ async def send_one_async(
                     "status_code": 429,
                     "id": "",
                     "email_status": "429: Rate limited after retries",
+                    "to": to_email,
                 }
             elif response.status_code >= 500:
                 # Server error - retry with backoff
@@ -367,6 +371,7 @@ async def send_one_async(
                     "status_code": response.status_code,
                     "id": "",
                     "email_status": f"{response.status_code}: Server error after retries",
+                    "to": to_email,
                 }
             elif response.status_code >= 400:
                 # Other 4xx errors - never retry
@@ -374,6 +379,7 @@ async def send_one_async(
                     "status_code": response.status_code,
                     "id": response.json().get("id", ""),
                     "email_status": f"{response.status_code}: {response.text[:100]}",
+                    "to": to_email,
                 }
 
             # Success - get the email back
@@ -387,6 +393,7 @@ async def send_one_async(
                 "status_code": response.status_code,
                 "id": response.json().get("id", ""),
                 "email_status": get_response.json().get("status", "unknown"),
+                "to": to_email,
             }
 
         except httpx.ConnectError:
@@ -465,3 +472,46 @@ async def send_plan_async(
 
     # Preserve order by returning results in plan order
     return results
+
+
+def report(sent_file: str, csv_path: str) -> None:
+    """Print report of send results grouped by subscriber group."""
+    import csv
+    import json
+
+    # Load sent results
+    with open(sent_file, "r", encoding="utf-8") as f:
+        sent = json.load(f)
+
+    # Load subscribers to get group info
+    subscribers = {}
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            subscribers[row["email"]] = row["group"]
+
+    # Count by group
+    group_counts = {}
+    failures = 0
+    total = len(sent)
+
+    for entry in sent:
+        email = entry.get("to", "")
+        status = entry.get("email_status", "")
+        group = subscribers.get(email, "unknown")
+
+        if group not in group_counts:
+            group_counts[group] = {"sent": 0, "failed": 0}
+
+        group_counts[group]["sent"] += 1
+        if "delivered" not in status.lower() and "created" not in status.lower():
+            group_counts[group]["failed"] += 1
+            failures += 1
+
+    # Print report
+    for group in sorted(group_counts.keys()):
+        counts = group_counts[group]
+        print(f"{group}: {counts['sent']} sent, {counts['failed']} failed")
+
+    print(f"Total: {total} sent, {failures} failed")
+    print(f"Failures: {failures}")

@@ -2,7 +2,9 @@
 """Tests for subscriber counting functions."""
 
 from datetime import date
-from mailroom import count_subscribers, count_by_group, count_since_days, next_send_date, check_subject, check_issue_text, parse_issue
+from io import StringIO
+import sys
+from mailroom import count_subscribers, count_by_group, count_since_days, next_send_date, check_subject, check_issue_text, parse_issue, report
 
 
 def test_count_subscribers():
@@ -409,6 +411,69 @@ def test_send_plan_async_order_and_concurrency():
     assert max_concurrent <= 5, f"Max concurrent was {max_concurrent}, should be <= 5"
 
 
+# Step 19: Test report command
+def test_report_command_fn():
+    """report prints per-group counts and failures after a send."""
+    from mailroom import send_plan_async, create_send_plan, report
+    from datetime import date
+    import asyncio
+    from unittest.mock import patch, AsyncMock, MagicMock
+    import tempfile
+    import json
+
+    # Create a plan
+    plan = create_send_plan("issues/issue-01.md", "data/subscribers.csv", date(2026, 12, 7))
+    assert len(plan) == 24
+
+    # Mock httpx.AsyncClient for successful sends
+    with patch("httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"id": "test-id"}
+
+        async def mock_get(*args, **kwargs):
+            mock_response = MagicMock()
+            mock_response.json.return_value = {"status": "delivered"}
+            return mock_response
+
+        mock_client.post = AsyncMock(return_value=mock_response)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+
+        import os
+        os.environ["RESEND_API_URL"] = "http://localhost:4000"
+        os.environ["RESEND_API_KEY"] = "re_practice"
+
+        results = asyncio.run(send_plan_async(
+            plan, "http://localhost:4000", "re_practice", 5, 0.0
+        ))
+
+        # Now test report
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+            json.dump(results, f)
+            sent_file = f.name
+
+        # Test report function
+        from io import StringIO
+        import sys
+        old_stdout = sys.stdout
+        sys.stdout = StringIO()
+        try:
+            report(sent_file, "data/subscribers.csv")
+            output = sys.stdout.getvalue()
+        finally:
+            sys.stdout = old_stdout
+
+        assert "tea-curious: 8" in output
+        assert "gift-buyers: 8" in output
+        assert "daily-drinkers: 8" in output
+        assert "Total: 24" in output
+        assert "Failures: 0" in output
+
+
 # Step 18: Test connection error handling with retries
 def test_send_one_connection_error():
     """send_one handles connection errors with retries, then returns error result."""
@@ -433,3 +498,5 @@ def test_send_one_connection_error():
         assert result["status_code"] == 0
         assert "Connection error" in result["email_status"]
         assert "practice server not running" in result["email_status"]
+
+

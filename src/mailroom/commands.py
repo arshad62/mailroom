@@ -9,7 +9,7 @@ import os
 from datetime import date
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
-from .send import create_send_plan, write_plan, send_email, send_plan_async, get_resend_config, is_localhost
+from .send import create_send_plan, write_plan, send_email, send_plan_async, report, get_resend_config, is_localhost
 from .dates import next_send_date
 from .checks import check_issue_text
 
@@ -185,6 +185,14 @@ def main() -> None:
             # Dry-run mode (default)
             plan_file = write_plan(plan)
             print(f"Wrote plan to {plan_file} with {len(plan)} entries")
+
+    elif command == "report":
+        if len(args) < 2:
+            print("Usage: mailroom report <sent.json> <subscribers.csv>")
+            sys.exit(1)
+        sent_file = args[0]
+        csv_path = args[1]
+        report(sent_file, csv_path)
 
     elif command == "send-one":
         if len(args) < 3 or args[1] != "--to":
