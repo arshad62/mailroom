@@ -28,7 +28,7 @@ def check_subject(issue: Issue) -> List[str]:
 
 
 def check_preview(issue: Issue) -> List[str]:
-    """Check preview line: max 90 chars, must exist."""
+    """Check preview line: max 90 chars, must exist, must not repeat subject."""
     problems: List[str] = []
 
     if not issue.preview:
@@ -37,6 +37,10 @@ def check_preview(issue: Issue) -> List[str]:
 
     if len(issue.preview) > 90:
         problems.append(f"2: preview too long")
+
+    # Check if preview repeats subject
+    if issue.subject and issue.preview.strip() == issue.subject.strip():
+        problems.append("2: preview repeats subject")
 
     return problems
 

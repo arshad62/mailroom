@@ -524,3 +524,42 @@ def test_version_flag():
     assert output == "0.1.0"
 
 
+# Step 21: preview must not repeat subject
+def test_check_preview_no_repeat_subject():
+    """Preview repeating subject is a problem."""
+    issue_text = """Subject: The Steep Club opens Monday
+Preview: The Steep Club opens Monday
+
+Hi {{first_name}},
+
+Body text.
+
+[Link](https://example.com)
+
+You're getting this because...
+Unsubscribe: {{unsubscribe_url}}"""
+    # This should now fail because preview equals subject
+    problems = check_issue_text(issue_text)
+    preview_problems = [p for p in problems if "preview" in p.lower() or "repeat" in p.lower()]
+    assert len(preview_problems) > 0
+    assert any("repeat" in p.lower() for p in preview_problems)
+
+
+def test_check_preview_not_repeat_subject_ok():
+    """Preview different from subject is OK."""
+    issue_text = """Subject: The Steep Club opens Monday
+Preview: Your monthly tea box, chosen by our blenders.
+
+Hi {{first_name}},
+
+Body text.
+
+[Link](https://example.com)
+
+You're getting this because...
+Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue_text(issue_text)
+    preview_problems = [p for p in problems if "preview" in p.lower() or "repeat" in p.lower()]
+    assert len(preview_problems) == 0
+
+
