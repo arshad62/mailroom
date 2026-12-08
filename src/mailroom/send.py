@@ -193,16 +193,35 @@ async def send_one_async(
     if latency > 0:
         await asyncio.sleep(latency)
 
-    response = await client.post(
-        f"{api_url}/emails",
-        json={
-            "from": "onboarding@resend.dev",
-            "to": to_email,
-            "subject": subject,
-            "text": text,
-        },
-        headers={"Authorization": f"Bearer {api_key}"},
-    )
+    try:
+        response = await client.post(
+            f"{api_url}/emails",
+            json={
+                "from": "onboarding@resend.dev",
+                "to": to_email,
+                "subject": subject,
+                "text": text,
+            },
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+    except httpx.ConnectError:
+        return {
+            "status_code": 0,
+            "id": "",
+            "email_status": "Connection error: practice server not running. Start with: npx emulate@0.12.3 start --service resend",
+        }
+    except httpx.TimeoutException:
+        return {
+            "status_code": 0,
+            "id": "",
+            "email_status": "Timeout: practice server did not respond in time",
+        }
+    except httpx.RequestError as e:
+        return {
+            "status_code": 0,
+            "id": "",
+            "email_status": f"Request error: {e}",
+        }
 
     email_id = response.json().get("id", "")
 

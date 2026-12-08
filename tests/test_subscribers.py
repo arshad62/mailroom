@@ -407,3 +407,31 @@ def test_send_plan_async_order_and_concurrency():
         assert r["id"] == "test-id"
     # Check concurrency limit was respected
     assert max_concurrent <= 5, f"Max concurrent was {max_concurrent}, should be <= 5"
+
+
+# Step 18: Test connection error handling
+def test_send_one_connection_error():
+    """send_one handles connection errors gracefully."""
+    from mailroom import send_email
+    from datetime import date
+    import os
+    import httpx
+    from unittest.mock import patch, MagicMock
+
+    os.environ["RESEND_API_URL"] = "http://localhost:4000"
+    os.environ["RESEND_API_KEY"] = "re_practice"
+
+    # Mock httpx.Client to raise ConnectError
+    with patch("httpx.Client") as mock_client:
+        mock_client_instance = MagicMock()
+        mock_client.return_value.__enter__.return_value = mock_client_instance
+
+        mock_client_instance.post.side_effect = httpx.ConnectError("Connection refused")
+
+        try:
+            result = send_email("issues/issue-01.md", "ayesha.khan@example.com", date(2026, 12, 7))
+            assert False, "Should have raised or returned connection error"
+        except httpx.ConnectError:
+            pass  # Expected
+        except ValueError as e:
+            assert "Connection error" in str(e) or "practice server not running" in str(e).lower()

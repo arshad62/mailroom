@@ -79,15 +79,11 @@ def main() -> None:
 
     elif command == "send":
         if len(args) < 1:
-            print("Usage: mailroom send <issue file> [--dry-run] [--from-plan]")
+            print("Usage: mailroom send <issue file> [--dry-run] [--from-plan] [--latency N] [--at-once N]")
             sys.exit(1)
         issue_file = args[0]
         dry_run = "--dry-run" in args
         from_plan = "--from-plan" in args
-
-        if not dry_run and not from_plan:
-            print("Error: --dry-run or --from-plan is required")
-            sys.exit(1)
 
         if from_plan:
             # Read plan back through model and re-check
@@ -124,24 +120,6 @@ def main() -> None:
             print(f"Plan valid: {len(plan)} entries")
             sys.exit(0)
 
-        # Normal dry-run path
-        if not dry_run:
-            print("Error: --dry-run is required for now")
-            sys.exit(1)
-
-        try:
-            plan = create_send_plan(issue_file, "data/subscribers.csv", run_date)
-        except FileNotFoundError as e:
-            print(f"file not found: {e.filename}")
-            sys.exit(2)
-        except Exception as e:
-            print(f"error: {e}")
-            sys.exit(2)
-
-        if not plan:
-            print("Issue failed checks, no plan written")
-            sys.exit(1)
-
         # Parse --latency and --at-once
         latency = 0.0
         at_once = 1
@@ -156,8 +134,21 @@ def main() -> None:
             else:
                 i += 1
 
-        # If --at-once > 1, use async sending
+        try:
+            plan = create_send_plan(issue_file, "data/subscribers.csv", run_date)
+        except FileNotFoundError as e:
+            print(f"file not found: {e.filename}")
+            sys.exit(2)
+        except Exception as e:
+            print(f"error: {e}")
+            sys.exit(2)
+
+        if not plan:
+            print("Issue failed checks, no plan written")
+            sys.exit(1)
+
         if at_once > 1:
+            # Async mode with concurrency limit
             api_url, api_key = get_resend_config()
             if not is_localhost(api_url):
                 print(f"Refusing to send: API URL must be localhost, got {api_url}")
@@ -172,9 +163,28 @@ def main() -> None:
 
             print(f"Sent {len(results)} emails in {elapsed:.2f}s (at once: {at_once}, latency: {latency})")
             sys.exit(0)
+        else:
+            # Sequential mode (at_once = 1)
+            if latency > 0 and not dry_run:
+                # Actual sending with latency (not dry-run)
+                start = time.time()
+                results = []
+                for entry in plan:
+                    if latency > 0:
+                        time.sleep(latency)
+                    result = send_email(issue_file, entry["to"], run_date)
+                    results.append(result)
+                elapsed = time.time() - start
 
-        plan_file = write_plan(plan)
-        print(f"Wrote plan to {plan_file} with {len(plan)} entries")
+                for r in results:
+                    print(f"Status: {r['status_code']} ID: {r['id']} Status: {r['email_status']}")
+
+                print(f"Sent {len(results)} emails in {elapsed:.2f}s (sequential, latency: {latency})")
+                sys.exit(0)
+
+            # Dry-run mode (default)
+            plan_file = write_plan(plan)
+            print(f"Wrote plan to {plan_file} with {len(plan)} entries")
 
     elif command == "send-one":
         if len(args) < 3 or args[1] != "--to":
