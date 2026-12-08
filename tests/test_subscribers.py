@@ -321,3 +321,33 @@ def test_send_one_guards():
         assert False, "Should have raised ValueError for non-practice email"
     except ValueError as e:
         assert "example.com" in str(e) or "resend.dev" in str(e)
+
+
+# Step 16: Test 401 handling
+def test_send_one_401():
+    """send_one handles 401 from real service - never retries."""
+    from mailroom import send_email
+    from datetime import date
+    import os
+    from unittest.mock import patch, MagicMock
+
+    os.environ["RESEND_API_URL"] = "http://localhost:4000"
+    os.environ["RESEND_API_KEY"] = "re_practice"
+
+    # Mock httpx.Client to return 401
+    with patch("httpx.Client") as mock_client:
+        mock_client_instance = MagicMock()
+        mock_client.return_value.__enter__.return_value = mock_client_instance
+
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+        mock_response.json.return_value = {"id": "test-id"}
+        mock_client_instance.post.return_value = mock_response
+
+        # Use a real subscriber email from the CSV
+        result = send_email("issues/issue-01.md", "ayesha.khan@example.com", date(2026, 12, 7))
+
+        assert result["status_code"] == 401
+        assert result["email_status"] == "401: Auth failed"
+        # Verify it was called once (no retry)
+        assert mock_client_instance.post.call_count == 1
