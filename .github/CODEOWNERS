@@ -1,0 +1,3 @@
+# Every change on this branch needs a code owner's approval.
+src/mailroom/send.py @my-classmate
+src/mailroom/checks.py @my-classmate

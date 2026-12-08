@@ -10,4 +10,7 @@ wheels/
 .venv
 
 # Outbox
-outbox/
+outbox
+
+# Code owner
+.CODEOWNERS
