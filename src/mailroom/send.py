@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Send email functionality with httpx."""
 
+import asyncio
 import json
 import os
+import time
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
@@ -176,3 +178,98 @@ def send_email(
         "id": email_id,
         "email_status": email_status,
     }
+
+
+async def send_one_async(
+    client: httpx.AsyncClient,
+    api_url: str,
+    api_key: str,
+    to_email: str,
+    subject: str,
+    text: str,
+    latency: float = 0.0,
+) -> dict:
+    """Send one email asynchronously."""
+    if latency > 0:
+        await asyncio.sleep(latency)
+
+    response = await client.post(
+        f"{api_url}/emails",
+        json={
+            "from": "onboarding@resend.dev",
+            "to": to_email,
+            "subject": subject,
+            "text": text,
+        },
+        headers={"Authorization": f"Bearer {api_key}"},
+    )
+
+    email_id = response.json().get("id", "")
+
+    if response.status_code == 422:
+        return {
+            "status_code": response.status_code,
+            "id": response.json().get("id", ""),
+            "email_status": f"422: {response.json().get('message', '')}",
+        }
+    elif response.status_code == 404:
+        return {
+            "status_code": response.status_code,
+            "id": response.json().get("id", ""),
+            "email_status": "404: ID unknown",
+        }
+    elif response.status_code == 401:
+        return {
+            "status_code": response.status_code,
+            "id": response.json().get("id", ""),
+            "email_status": "401: Auth failed",
+        }
+    elif response.status_code >= 400:
+        return {
+            "status_code": response.status_code,
+            "id": response.json().get("id", ""),
+            "email_status": f"{response.status_code}: {response.text[:100]}",
+        }
+
+    # Get the email back
+    get_response = await client.get(
+        f"{api_url}/emails/{response.json().get('id', '')}",
+        headers={"Authorization": f"Bearer {api_key}"}
+    )
+    email_status = get_response.json().get("status", "unknown")
+
+    return {
+        "status_code": response.status_code,
+        "id": response.json().get("id", ""),
+        "email_status": get_response.json().get("status", "unknown"),
+    }
+
+
+async def send_plan_async(
+    plan: List[dict],
+    api_url: str,
+    api_key: str,
+    at_once: int,
+    latency: float,
+) -> List[dict]:
+    """Send plan asynchronously with concurrency limit."""
+    semaphore = asyncio.Semaphore(at_once)
+
+    async def send_with_semaphore(client: httpx.AsyncClient, entry: dict) -> dict:
+        async with semaphore:
+            return await send_one_async(
+                client,
+                api_url,
+                api_key,
+                entry["to"],
+                entry["subject"],
+                entry["text"],
+                latency,
+            )
+
+    async with httpx.AsyncClient() as client:
+        tasks = [send_with_semaphore(client, entry) for entry in plan]
+        results = await asyncio.gather(*tasks)
+
+    # Preserve order by returning results in plan order
+    return results

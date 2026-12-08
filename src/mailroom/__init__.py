@@ -13,7 +13,7 @@ from .checks import (
     check_footer,
     check_issue_text,
 )
-from .send import create_send_plan, write_plan, send_email
+from .send import create_send_plan, write_plan, send_email, send_plan_async
 from .commands import main
 
 __all__ = [
@@ -35,5 +35,6 @@ __all__ = [
     "create_send_plan",
     "write_plan",
     "send_email",
+    "send_plan_async",
     "main",
 ]

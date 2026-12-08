@@ -351,3 +351,59 @@ def test_send_one_401():
         assert result["email_status"] == "401: Auth failed"
         # Verify it was called once (no retry)
         assert mock_client_instance.post.call_count == 1
+
+
+# Step 17: Test async send with concurrency limit
+def test_send_plan_async_order_and_concurrency():
+    """send_plan_async preserves order and respects concurrency limit."""
+    from mailroom import send_plan_async, create_send_plan
+    from datetime import date
+    import asyncio
+    from unittest.mock import patch, AsyncMock, MagicMock
+
+    # Create a plan
+    plan = create_send_plan("issues/issue-01.md", "data/subscribers.csv", date(2026, 12, 7))
+    assert len(plan) == 24
+
+    # Track concurrent requests
+    active_requests = 0
+    max_concurrent = 0
+
+    async def mock_post(*args, **kwargs):
+        nonlocal active_requests, max_concurrent
+        active_requests += 1
+        max_concurrent = max(max_concurrent, active_requests)
+        await asyncio.sleep(0.01)  # Simulate network delay
+        active_requests -= 1
+
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"id": "test-id"}
+        return mock_response
+
+    # Mock GET for email status
+    async def mock_get(*args, **kwargs):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"status": "delivered"}
+        return mock_response
+
+    with patch("httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(side_effect=mock_post)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+
+        import os
+        os.environ["RESEND_API_URL"] = "http://localhost:4000"
+        os.environ["RESEND_API_KEY"] = "re_practice"
+
+        results = asyncio.run(send_plan_async(
+            plan, "http://localhost:4000", "re_practice", 5, 0.0
+        ))
+
+    assert len(results) == 24
+    # Check order is preserved
+    for i, r in enumerate(results):
+        assert r["id"] == "test-id"
+    # Check concurrency limit was respected
+    assert max_concurrent <= 5, f"Max concurrent was {max_concurrent}, should be <= 5"

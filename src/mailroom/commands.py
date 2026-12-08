@@ -3,10 +3,13 @@
 
 import sys
 import json
+import asyncio
+import time
+import os
 from datetime import date
 
 from .subscribers import count_subscribers, count_by_group, count_since_days, import_subscribers
-from .send import create_send_plan, write_plan, send_email
+from .send import create_send_plan, write_plan, send_email, send_plan_async, get_resend_config, is_localhost
 from .dates import next_send_date
 from .checks import check_issue_text
 
@@ -139,6 +142,37 @@ def main() -> None:
             print("Issue failed checks, no plan written")
             sys.exit(1)
 
+        # Parse --latency and --at-once
+        latency = 0.0
+        at_once = 1
+        i = 0
+        while i < len(args):
+            if args[i] == "--latency" and i + 1 < len(args):
+                latency = float(args[i + 1])
+                i += 2
+            elif args[i] == "--at-once" and i + 1 < len(args):
+                at_once = int(args[i + 1])
+                i += 2
+            else:
+                i += 1
+
+        # If --at-once > 1, use async sending
+        if at_once > 1:
+            api_url, api_key = get_resend_config()
+            if not is_localhost(api_url):
+                print(f"Refusing to send: API URL must be localhost, got {api_url}")
+                sys.exit(2)
+
+            start = time.time()
+            results = asyncio.run(send_plan_async(plan, api_url, api_key, at_once, latency))
+            elapsed = time.time() - start
+
+            for r in results:
+                print(f"Status: {r['status_code']} ID: {r['id']} Status: {r['email_status']}")
+
+            print(f"Sent {len(results)} emails in {elapsed:.2f}s (at once: {at_once}, latency: {latency})")
+            sys.exit(0)
+
         plan_file = write_plan(plan)
         print(f"Wrote plan to {plan_file} with {len(plan)} entries")
 
@@ -164,6 +198,10 @@ def main() -> None:
         print(f"Status: {result['status_code']}")
         print(f"ID: {result['id']}")
         print(f"Email status: {result['email_status']}")
+        if result['status_code'] == 201 or result['email_status'] == 'created':
+            print("Email created")
+        elif result['email_status'] == 'delivered':
+            print("Email delivered")
 
     elif command == "import":
         if len(args) < 1:

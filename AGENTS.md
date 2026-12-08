@@ -66,6 +66,7 @@
 - a 404 says the id is unknown
 - no connection says the practice server is not running and how to start it
 - Never retry a 4xx
+- Send with a limit on how many at once
 
 ## Git Workflow
 
