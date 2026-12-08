@@ -132,8 +132,42 @@ def send_email(
             headers={"Authorization": f"Bearer {api_key}"},
         )
 
-        # Get the email back
+        # Get email_id from response first
         email_id = response.json().get("id", "")
+
+        # Handle each status on purpose - never retry a 4xx
+        if response.status_code == 422:
+            # Server's message - never retry
+            return {
+                "status_code": response.status_code,
+                "id": email_id,
+                "email_status": f"422: {response.json().get('message', '')}",
+                "server_message": response.json().get('message', '')
+            }
+        elif response.status_code == 404:
+            # ID is unknown
+            return {
+                "status_code": response.status_code,
+                "id": email_id,
+                "email_status": "404: ID unknown",
+                "server_message": "ID unknown"
+            }
+        elif response.status_code == 401:
+            # Auth failed - don't retry
+            return {
+                "status_code": response.status_code,
+                "id": email_id,
+                "email_status": "401: Auth failed"
+            }
+        elif response.status_code >= 400:
+            # Other 4xx errors - never retry
+            return {
+                "status_code": response.status_code,
+                "id": email_id,
+                "email_status": f"{response.status_code}: {response.text[:100]}"
+            }
+
+        # Get the email back
         get_response = client.get(f"{api_url}/emails/{email_id}", headers={"Authorization": f"Bearer {api_key}"})
         email_status = get_response.json().get("status", "unknown")
 
