@@ -409,9 +409,9 @@ def test_send_plan_async_order_and_concurrency():
     assert max_concurrent <= 5, f"Max concurrent was {max_concurrent}, should be <= 5"
 
 
-# Step 18: Test connection error handling
+# Step 18: Test connection error handling with retries
 def test_send_one_connection_error():
-    """send_one handles connection errors gracefully."""
+    """send_one handles connection errors with retries, then returns error result."""
     from mailroom import send_email
     from datetime import date
     import os
@@ -428,10 +428,8 @@ def test_send_one_connection_error():
 
         mock_client_instance.post.side_effect = httpx.ConnectError("Connection refused")
 
-        try:
-            result = send_email("issues/issue-01.md", "ayesha.khan@example.com", date(2026, 12, 7))
-            assert False, "Should have raised or returned connection error"
-        except httpx.ConnectError:
-            pass  # Expected
-        except ValueError as e:
-            assert "Connection error" in str(e) or "practice server not running" in str(e).lower()
+        result = send_email("issues/issue-01.md", "ayesha.khan@example.com", date(2026, 12, 7))
+        # Should return error result after max retries, not raise
+        assert result["status_code"] == 0
+        assert "Connection error" in result["email_status"]
+        assert "practice server not running" in result["email_status"]

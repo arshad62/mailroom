@@ -2,14 +2,49 @@
 """Send email functionality with httpx."""
 
 import asyncio
+import hashlib
 import json
 import os
+import random
 import time
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
 
 import httpx
+
+# Retry configuration
+MAX_RETRIES = 3
+BASE_DELAY = 1.0  # seconds
+MAX_DELAY = 10.0  # seconds
+JITTER = 0.1  # 10% jitter
+
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+RETRYABLE_EXCEPTIONS = (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError)
+
+
+def generate_idempotency_key(to_email: str, subject: str, text: str) -> str:
+    """Generate a deterministic idempotency key from email content."""
+    content = f"{to_email}|{subject}|{text}"
+    return hashlib.sha256(content.encode()).hexdigest()[:32]
+
+
+def calculate_retry_delay(attempt: int) -> float:
+    """Calculate exponential backoff delay with jitter."""
+    delay = min(BASE_DELAY * (2 ** attempt), MAX_DELAY)
+    jitter = random.uniform(-JITTER, JITTER) * delay
+    return max(0, delay + jitter)
+
+
+def is_retryable_error(exception: Exception) -> bool:
+    """Check if an exception is retryable."""
+    return isinstance(exception, RETRYABLE_EXCEPTIONS)
+
+
+def is_retryable_status(status_code: int) -> bool:
+    """Check if a status code is retryable."""
+    return status_code in RETRYABLE_STATUS_CODES
 
 from .subscribers import get_all_subscribers
 from .issue import Issue, parse_issue
@@ -90,8 +125,9 @@ def send_email(
     to_email: str,
     run_date: date,
     csv_path: str = "data/subscribers.csv",
+    max_retries: int = MAX_RETRIES,
 ) -> dict:
-    """Send one email to the practice server."""
+    """Send one email to the practice server with retries and idempotency."""
     api_url, api_key = get_resend_config()
 
     # Guard 1: only send to localhost
@@ -121,63 +157,132 @@ def send_email(
     # Render the email
     body = render_issue(issue, subscriber.first_name)
 
-    # Send to practice server
+    # Generate idempotency key from email content
+    idempotency_key = generate_idempotency_key(to_email, issue.subject, body)
+
+    # Send to practice server with retries
     with httpx.Client() as client:
-        response = client.post(
-            f"{api_url}/emails",
-            json={
-                "from": "onboarding@resend.dev",
-                "to": to_email,
-                "subject": issue.subject,
-                "text": body,
-            },
-            headers={"Authorization": f"Bearer {api_key}"},
-        )
+        for attempt in range(max_retries + 1):
+            try:
+                response = client.post(
+                    f"{api_url}/emails",
+                    json={
+                        "from": "onboarding@resend.dev",
+                        "to": to_email,
+                        "subject": issue.subject,
+                        "text": body,
+                    },
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Idempotency-Key": idempotency_key,
+                    },
+                )
 
-        # Get email_id from response first
-        email_id = response.json().get("id", "")
+                email_id = response.json().get("id", "")
 
-        # Handle each status on purpose - never retry a 4xx
-        if response.status_code == 422:
-            # Server's message - never retry
-            return {
-                "status_code": response.status_code,
-                "id": email_id,
-                "email_status": f"422: {response.json().get('message', '')}",
-                "server_message": response.json().get('message', '')
-            }
-        elif response.status_code == 404:
-            # ID is unknown
-            return {
-                "status_code": response.status_code,
-                "id": email_id,
-                "email_status": "404: ID unknown",
-                "server_message": "ID unknown"
-            }
-        elif response.status_code == 401:
-            # Auth failed - don't retry
-            return {
-                "status_code": response.status_code,
-                "id": email_id,
-                "email_status": "401: Auth failed"
-            }
-        elif response.status_code >= 400:
-            # Other 4xx errors - never retry
-            return {
-                "status_code": response.status_code,
-                "id": email_id,
-                "email_status": f"{response.status_code}: {response.text[:100]}"
-            }
+                # Handle each status on purpose - never retry a 4xx (except 429)
+                if response.status_code == 422:
+                    return {
+                        "status_code": response.status_code,
+                        "id": response.json().get("id", ""),
+                        "email_status": f"422: {response.json().get('message', '')}",
+                        "server_message": response.json().get('message', '')
+                    }
+                elif response.status_code == 404:
+                    return {
+                        "status_code": response.status_code,
+                        "id": response.json().get("id", ""),
+                        "email_status": "404: ID unknown",
+                        "server_message": "ID unknown"
+                    }
+                elif response.status_code == 401:
+                    return {
+                        "status_code": response.status_code,
+                        "id": response.json().get("id", ""),
+                        "email_status": "401: Auth failed"
+                    }
+                elif response.status_code == 429:
+                    # Rate limited - retry with backoff
+                    if attempt < max_retries:
+                        delay = calculate_retry_delay(attempt)
+                        print(f"  Retry {attempt + 1}/{max_retries} after {delay:.2f}s (429 rate limited)")
+                        time.sleep(delay)
+                        continue
+                    return {
+                        "status_code": 429,
+                        "id": "",
+                        "email_status": "429: Rate limited after retries"
+                    }
+                elif response.status_code >= 500:
+                    # Server error - retry with backoff
+                    if attempt < max_retries:
+                        delay = calculate_retry_delay(attempt)
+                        print(f"  Retry {attempt + 1}/{max_retries} after {delay:.2f}s (server error {response.status_code})")
+                        time.sleep(delay)
+                        continue
+                    return {
+                        "status_code": response.status_code,
+                        "id": "",
+                        "email_status": f"{response.status_code}: Server error after retries"
+                    }
+                elif response.status_code >= 400:
+                    # Other 4xx errors - never retry
+                    return {
+                        "status_code": response.status_code,
+                        "id": response.json().get("id", ""),
+                        "email_status": f"{response.status_code}: {response.text[:100]}"
+                    }
 
-        # Get the email back
-        get_response = client.get(f"{api_url}/emails/{email_id}", headers={"Authorization": f"Bearer {api_key}"})
-        email_status = get_response.json().get("status", "unknown")
+                # Success - get the email back
+                get_response = client.get(f"{api_url}/emails/{email_id}", headers={"Authorization": f"Bearer {api_key}"})
+                email_status = get_response.json().get("status", "unknown")
 
-    return {
-        "status_code": response.status_code,
-        "id": email_id,
-        "email_status": email_status,
-    }
+                return {
+                    "status_code": response.status_code,
+                    "id": email_id,
+                    "email_status": email_status,
+                }
+
+            except httpx.ConnectError as e:
+                if attempt < max_retries:
+                    delay = calculate_retry_delay(attempt)
+                    print(f"  Retry {attempt + 1}/{max_retries} after {delay:.2f}s (connection error)")
+                    time.sleep(delay)
+                    continue
+                return {
+                    "status_code": 0,
+                    "id": "",
+                    "email_status": "Connection error: practice server not running. Start with: npx emulate@0.12.3 start --service resend",
+                }
+            except httpx.TimeoutException as e:
+                if attempt < max_retries:
+                    delay = calculate_retry_delay(attempt)
+                    print(f"  Retry {attempt + 1}/{max_retries} after {delay:.2f}s (timeout)")
+                    time.sleep(delay)
+                    continue
+                return {
+                    "status_code": 0,
+                    "id": "",
+                    "email_status": "Timeout: practice server did not respond in time",
+                }
+            except httpx.RequestError as e:
+                if attempt < max_retries:
+                    delay = calculate_retry_delay(attempt)
+                    print(f"  Retry {attempt + 1}/{max_retries} after {delay:.2f}s (request error: {e})")
+                    time.sleep(delay)
+                    continue
+                return {
+                    "status_code": 0,
+                    "id": "",
+                    "email_status": f"Request error: {e}",
+                }
+
+        # Max retries exceeded
+        return {
+            "status_code": 0,
+            "id": "",
+            "email_status": f"Max retries ({max_retries}) exceeded",
+        }
 
 
 async def send_one_async(
@@ -188,79 +293,141 @@ async def send_one_async(
     subject: str,
     text: str,
     latency: float = 0.0,
+    max_retries: int = MAX_RETRIES,
+    idempotency_key: Optional[str] = None,
 ) -> dict:
-    """Send one email asynchronously."""
+    """Send one email asynchronously with retries and idempotency."""
     if latency > 0:
         await asyncio.sleep(latency)
 
-    try:
-        response = await client.post(
-            f"{api_url}/emails",
-            json={
-                "from": "onboarding@resend.dev",
-                "to": to_email,
-                "subject": subject,
-                "text": text,
-            },
-            headers={"Authorization": f"Bearer {api_key}"},
-        )
-    except httpx.ConnectError:
-        return {
-            "status_code": 0,
-            "id": "",
-            "email_status": "Connection error: practice server not running. Start with: npx emulate@0.12.3 start --service resend",
-        }
-    except httpx.TimeoutException:
-        return {
-            "status_code": 0,
-            "id": "",
-            "email_status": "Timeout: practice server did not respond in time",
-        }
-    except httpx.RequestError as e:
-        return {
-            "status_code": 0,
-            "id": "",
-            "email_status": f"Request error: {e}",
-        }
+    # Generate idempotency key if not provided
+    if idempotency_key is None:
+        content = f"{to_email}|{subject}|{text}"
+        idempotency_key = hashlib.sha256(content.encode()).hexdigest()[:32]
 
-    email_id = response.json().get("id", "")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Idempotency-Key": idempotency_key,
+    }
 
-    if response.status_code == 422:
-        return {
-            "status_code": response.status_code,
-            "id": response.json().get("id", ""),
-            "email_status": f"422: {response.json().get('message', '')}",
-        }
-    elif response.status_code == 404:
-        return {
-            "status_code": response.status_code,
-            "id": response.json().get("id", ""),
-            "email_status": "404: ID unknown",
-        }
-    elif response.status_code == 401:
-        return {
-            "status_code": response.status_code,
-            "id": response.json().get("id", ""),
-            "email_status": "401: Auth failed",
-        }
-    elif response.status_code >= 400:
-        return {
-            "status_code": response.status_code,
-            "id": response.json().get("id", ""),
-            "email_status": f"{response.status_code}: {response.text[:100]}",
-        }
+    for attempt in range(max_retries + 1):
+        try:
+            response = await client.post(
+                f"{api_url}/emails",
+                json={
+                    "from": "onboarding@resend.dev",
+                    "to": to_email,
+                    "subject": subject,
+                    "text": text,
+                },
+                headers=headers,
+            )
 
-    # Get the email back
-    get_response = await client.get(
-        f"{api_url}/emails/{response.json().get('id', '')}",
-        headers={"Authorization": f"Bearer {api_key}"}
-    )
-    email_status = get_response.json().get("status", "unknown")
+            email_id = response.json().get("id", "")
 
+            # Handle each status on purpose - never retry a 4xx (except 429)
+            if response.status_code == 422:
+                return {
+                    "status_code": response.status_code,
+                    "id": response.json().get("id", ""),
+                    "email_status": f"422: {response.json().get('message', '')}",
+                }
+            elif response.status_code == 404:
+                return {
+                    "status_code": response.status_code,
+                    "id": response.json().get("id", ""),
+                    "email_status": "404: ID unknown",
+                }
+            elif response.status_code == 401:
+                return {
+                    "status_code": response.status_code,
+                    "id": response.json().get("id", ""),
+                    "email_status": "401: Auth failed",
+                }
+            elif response.status_code == 429:
+                # Rate limited - retry with backoff
+                if attempt < max_retries:
+                    delay = calculate_retry_delay(attempt)
+                    print(f"  [Retry {attempt + 1}/{max_retries}] 429 rate limited, waiting {delay:.2f}s")
+                    await asyncio.sleep(delay)
+                    continue
+                return {
+                    "status_code": 429,
+                    "id": "",
+                    "email_status": "429: Rate limited after retries",
+                }
+            elif response.status_code >= 500:
+                # Server error - retry with backoff
+                if attempt < max_retries:
+                    delay = calculate_retry_delay(attempt)
+                    print(f"  [Retry {attempt + 1}/{max_retries}] Server error {response.status_code}, waiting {delay:.2f}s")
+                    await asyncio.sleep(delay)
+                    continue
+                return {
+                    "status_code": response.status_code,
+                    "id": "",
+                    "email_status": f"{response.status_code}: Server error after retries",
+                }
+            elif response.status_code >= 400:
+                # Other 4xx errors - never retry
+                return {
+                    "status_code": response.status_code,
+                    "id": response.json().get("id", ""),
+                    "email_status": f"{response.status_code}: {response.text[:100]}",
+                }
+
+            # Success - get the email back
+            get_response = await client.get(
+                f"{api_url}/emails/{response.json().get('id', '')}",
+                headers={"Authorization": f"Bearer {api_key}"}
+            )
+            email_status = get_response.json().get("status", "unknown")
+
+            return {
+                "status_code": response.status_code,
+                "id": response.json().get("id", ""),
+                "email_status": get_response.json().get("status", "unknown"),
+            }
+
+        except httpx.ConnectError:
+            if attempt < max_retries:
+                delay = calculate_retry_delay(attempt)
+                print(f"  [Retry {attempt + 1}/{max_retries}] Connection error, waiting {delay:.2f}s")
+                await asyncio.sleep(delay)
+                continue
+            return {
+                "status_code": 0,
+                "id": "",
+                "email_status": "Connection error: practice server not running. Start with: npx emulate@0.12.3 start --service resend",
+            }
+        except httpx.TimeoutException:
+            if attempt < max_retries:
+                delay = calculate_retry_delay(attempt)
+                print(f"  [Retry {attempt + 1}/{max_retries}] Timeout, waiting {delay:.2f}s")
+                await asyncio.sleep(delay)
+                continue
+            return {
+                "status_code": 0,
+                "id": "",
+                "email_status": "Timeout: practice server did not respond in time",
+            }
+        except httpx.RequestError as e:
+            if attempt < max_retries:
+                delay = calculate_retry_delay(attempt)
+                print(f"  [Retry {attempt + 1}/{max_retries}] Request error: {e}, waiting {delay:.2f}s")
+                await asyncio.sleep(delay)
+                continue
+            return {
+                "status_code": 0,
+                "id": "",
+                "email_status": f"Request error: {e}",
+            }
+
+    # Max retries exceeded
     return {
-        "status_code": response.status_code,
-        "id": response.json().get("id", ""),
-        "email_status": get_response.json().get("status", "unknown"),
+        "status_code": 0,
+        "id": "",
+        "email_status": f"Max retries ({max_retries}) exceeded",
     }
 
 
@@ -270,12 +437,16 @@ async def send_plan_async(
     api_key: str,
     at_once: int,
     latency: float,
+    max_retries: int = MAX_RETRIES,
 ) -> List[dict]:
-    """Send plan asynchronously with concurrency limit."""
+    """Send plan asynchronously with concurrency limit and retries."""
     semaphore = asyncio.Semaphore(at_once)
 
     async def send_with_semaphore(client: httpx.AsyncClient, entry: dict) -> dict:
         async with semaphore:
+            # Generate idempotency key from email content
+            content = f"{entry['to']}|{entry['subject']}|{entry['text']}"
+            idempotency_key = hashlib.sha256(content.encode()).hexdigest()[:32]
             return await send_one_async(
                 client,
                 api_url,
@@ -284,6 +455,8 @@ async def send_plan_async(
                 entry["subject"],
                 entry["text"],
                 latency,
+                max_retries,
+                idempotency_key,
             )
 
     async with httpx.AsyncClient() as client:
