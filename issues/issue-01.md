@@ -1,4 +1,4 @@
-Subject: The Steep Club opens Monday
+Subject: The Steep Club opens Monday (test)
 Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.
 
 Hi {{first_name}},
